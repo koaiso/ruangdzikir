@@ -172,6 +172,9 @@
             Jadwal sholat, Al-Quran, dzikir pagi dan petang, bacaan setelah sholat, huruf hijaiyah, Asmaul Husna, arah kiblat, dan tasbih digital dalam satu ruang yang bersih tanpa distraksi.
           </p>
           <div class="mt-7 flex flex-wrap gap-3">
+            <div class="hidden" data-continue-reading>
+              <button class="secondary-btn" type="button"></button>
+            </div>
             <button class="primary-btn" data-view-target="quran" type="button"><i data-lucide="book-open" class="h-4 w-4"></i>Baca Al-Quran</button>
             <button class="secondary-btn" data-view-target="adhkar" type="button"><i data-lucide="sun-moon" class="h-4 w-4"></i>Dzikir Pagi &amp; Petang</button>
           </div>
@@ -422,7 +425,9 @@
           </div>
         </div>
 
-        <button id="continueReading" class="secondary-btn mt-6 hidden" type="button" aria-label="Lanjutkan bacaan Al-Quran terakhir"></button>
+        <div class="mt-6 hidden" data-continue-reading>
+          <button class="secondary-btn" type="button"></button>
+        </div>
 
         <div class="mt-8 flex items-center justify-between border-b border-zinc-200 pb-3 !border-zinc-800">
           <p id="surahCount" class="text-xs font-medium text-zinc-500">Memuat daftar surah...</p>
@@ -782,7 +787,7 @@
     crossorigin="anonymous"
     defer
   ></script>
-  <script src="app.js?v=20261015-map1" defer></script>
+  <script src="app.js?v=20261128-quran" defer></script>
   <script src="mosque-map.js?v=20261015-map3" defer></script>
 </body>
 </html>

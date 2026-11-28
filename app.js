@@ -376,20 +376,32 @@
     return saved;
   }
 
-  function updateContinueReading() {
-    const button = $('#continueReading');
-    const saved = savedQuranPosition();
-    button.classList.toggle('hidden', !saved);
-    if (!saved) return;
-    const surah = state.surahs.find(item => Number(item.nomor) === saved.surah);
-    button.textContent = `Lanjutkan bacaan · ${sanitizeText(surah?.namaLatin, `Surah ${saved.surah}`)} ayat ${saved.ayah} →`;
+  function surahCacheKey(number) {
+    return `ruangdzikir:surah:${number}:v2`;
   }
 
-  function saveReadingPosition(surah, ayah) {
+  function updateContinueReading() {
+    const saved = savedQuranPosition();
+    let label = '';
+    if (saved) {
+      const surah = state.surahs.find(item => Number(item.nomor) === saved.surah);
+      const name = saved.name || surah?.namaLatin || loadJSON(surahCacheKey(saved.surah), null)?.data?.namaLatin;
+      label = `Lanjutkan bacaan · ${sanitizeText(name, `Surah ${saved.surah}`)} ayat ${saved.ayah} →`;
+    }
+    $$('[data-continue-reading]').forEach(container => {
+      container.classList.toggle('hidden', !saved);
+      $('button', container).textContent = label;
+    });
+  }
+
+  function saveReadingPosition(surah, ayah, name) {
     if (!Number.isInteger(surah) || !Number.isInteger(ayah) || ayah < 1) return;
     const saved = savedQuranPosition();
-    if (saved?.surah === surah && saved.ayah === ayah) return;
-    saveJSON(QURAN_POSITION_KEY, { surah, ayah });
+    if (saved?.surah === surah) {
+      name = name || saved.name;
+      if (saved.ayah === ayah && saved.name === name) return;
+    }
+    saveJSON(QURAN_POSITION_KEY, { surah, ayah, name });
     updateContinueReading();
   }
 
@@ -404,9 +416,13 @@
 
   function initQuran() {
     updateContinueReading();
-    $('#continueReading').addEventListener('click', () => {
-      const saved = savedQuranPosition();
-      if (saved) openSurah(saved.surah, saved.ayah);
+    $$('[data-continue-reading] button').forEach(button => {
+      button.addEventListener('click', () => {
+        const saved = savedQuranPosition();
+        if (!saved) return;
+        if (state.currentView !== 'quran') switchView('quran');
+        openSurah(saved.surah, saved.ayah);
+      });
     });
     window.addEventListener('scroll', () => {
       clearTimeout(readingScrollTimer);
@@ -430,8 +446,7 @@
       const cached = loadJSON(SURAH_CACHE_KEY, null);
       if (cached?.data?.length === 114 && Date.now() - cached.savedAt < 24 * 60 * 60 * 1000) {
         state.surahs = cached.data;
-        state.filteredSurahs = cached.data;
-        renderSurahs();
+        filterSurahs($('#surahSearch').value);
         return;
       }
     }
@@ -441,9 +456,8 @@
       const list = Array.isArray(res.data) ? res.data : [];
       if (!list.length) throw new Error('Daftar surah kosong.');
       state.surahs = list;
-      state.filteredSurahs = list;
       saveJSON(SURAH_CACHE_KEY, { savedAt: Date.now(), data: list });
-      renderSurahs();
+      filterSurahs($('#surahSearch').value);
     } catch (err) {
       $('#surahLoading').classList.add('hidden');
       $('#surahCount').textContent = 'Daftar surah gagal dimuat.';
@@ -454,11 +468,22 @@
 
   function filterSurahs(query) {
     const queryVariants = makeSearchVariants(query);
-    state.filteredSurahs = queryVariants.length === 0 ? state.surahs : state.surahs.filter(s => {
-      const fields = [s.nomor, s.namaLatin, s.nama, s.arti, s.tempatTurun];
-      const fieldVariants = fields.flatMap(makeSearchVariants);
-      return queryVariants.some(q => fieldVariants.some(value => value.includes(q)));
-    });
+    if (queryVariants.length === 0) {
+      state.filteredSurahs = state.surahs;
+    } else {
+      const exactNames = [];
+      const otherMatches = [];
+      for (const surah of state.surahs) {
+        const names = [surah.namaLatin, surah.nama].flatMap(makeSearchVariants);
+        if (queryVariants.some(query => names.includes(query))) {
+          exactNames.push(surah);
+          continue;
+        }
+        const fields = [...names, ...[surah.nomor, surah.arti, surah.tempatTurun].flatMap(makeSearchVariants)];
+        if (queryVariants.some(query => fields.some(field => field.includes(query)))) otherMatches.push(surah);
+      }
+      state.filteredSurahs = [...exactNames, ...otherMatches];
+    }
     renderSurahs();
   }
 
@@ -500,7 +525,7 @@
     $('#readerTitle').textContent = sanitizeText(basic?.namaLatin || `Surah ${number}`, `Surah ${number}`);
     $('#readerMeta').textContent = sanitizeText(basic ? `${basic.tempatTurun} · ${basic.jumlahAyat} ayat` : 'Memuat...', 'Memuat...');
 
-    const cacheKey = `ruangdzikir:surah:${number}:v2`;
+    const cacheKey = surahCacheKey(number);
     const cached = loadJSON(cacheKey, null);
     if (cached?.data?.ayat?.length && Date.now() - cached.savedAt < 6 * 60 * 60 * 1000) {
       if (request === readerRequest) renderSurahDetail(cached.data, resumeAyah);
@@ -560,7 +585,7 @@
     ayatList.classList.remove('hidden');
     activeSurah = safeSurah.nomor;
     const ayah = safeSurah.ayat.some(item => Number(item.nomorAyat) === resumeAyah) ? resumeAyah : 1;
-    saveReadingPosition(activeSurah, ayah);
+    saveReadingPosition(activeSurah, ayah, safeSurah.namaLatin);
     if (ayah > 1) {
       const renderedRequest = readerRequest;
       requestAnimationFrame(() => {
