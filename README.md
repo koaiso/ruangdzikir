@@ -5,11 +5,19 @@
 ## Fitur
 
 - Jadwal sholat harian dan hitung mundur menuju waktu sholat berikutnya.
-- Al-Quran: daftar surah dan bacaan ayat. Posisi ayat terakhir otomatis tersimpan di browser; tombol **Lanjutkan bacaan** muncul di daftar surah.
+- Al-Quran: daftar surah dan bacaan ayat. Posisi ayat terakhir otomatis tersimpan di browser; tombol **Lanjutkan bacaan** muncul di beranda dan di daftar surah.
 - Dzikir pagi dan petang dengan teks Arab, latin, makna ringkas, sumber, dan penghitung bacaan.
 - Bacaan setelah sholat: pilihan ringkas susunan NU Online. Subuh/Maghrib memuat tambahan; Zuhur/Asar/Isya lebih singkat. Ini bukan wirid lengkap atau satu-satunya amalan di Indonesia.
 - Pengenalan huruf hijaiyah, Asmaul Husna, arah kiblat, dan tasbih digital.
 - Masjid terdekat: pencarian GPS atau kota dan area pada peta Google Maps yang tampil di halaman, lengkap dengan petunjuk arah.
+
+## Instal dan gunakan offline
+
+- **iPhone:** buka Ruang Dzikir lewat Safari, buka menu Bagikan, lalu pilih Tambah ke Layar Utama.
+- **Android:** buka lewat Chrome, lalu pilih Instal aplikasi atau Tambahkan ke layar utama dari menu.
+- Buka situs sekali dengan koneksi internet untuk menyiapkan penyimpanan offline. Dzikir pagi/petang, bacaan setelah sholat, dan tasbih bisa dibuka offline setelah itu.
+- Buka surah saat online dan pilih **Simpan untuk offline**. Surah tersimpan muncul di filter **Surah tersimpan** dan dapat dihapus melalui pembaca. Salinan disimpan di browser, sehingga hilang jika data situs dihapus.
+- Jadwal sholat terbaru dan peta masjid memerlukan koneksi internet.
 
 ## Jalankan secara lokal
 
@@ -28,6 +36,7 @@ Buka `http://localhost:8000`. Di Windows, jika `python3` tidak tersedia, gunakan
 | Berkas | Kegunaan |
 | --- | --- |
 | `index.html` | Struktur halaman dan metadata situs |
+| `manifest.webmanifest`, `sw.js`, dan `icons/` | Instalasi PWA dan penyimpanan antarmuka offline |
 | `app.js` | Navigasi, data bacaan, dan logika fitur |
 | `mosque-map.js` dan `mosque-map.css` | Peta dan pencarian masjid/musala |
 | `styles.css` | Penyesuaian tampilan |
@@ -38,7 +47,7 @@ Buka `http://localhost:8000`. Di Windows, jika `python3` tidak tersedia, gunakan
 
 Data Al-Quran diambil dari [EQuran.id](https://equran.id/) dan jadwal sholat dari [AlAdhan](https://aladhan.com/). Sumber dzikir dicantumkan pada masing-masing bacaan di dalam aplikasi.
 
-Situs tidak memerlukan akun. Fitur masjid meminta izin lokasi hanya ketika tombol lokasi ditekan; pengunjung juga dapat memilih kota atau menulis area. Beberapa preferensi dan posisi terakhir membaca Al-Quran disimpan di browser melalui `localStorage` (hanya di perangkat/browser tersebut). Fitur yang mengambil data dari API memerlukan koneksi internet.
+Situs tidak memerlukan akun. Fitur masjid meminta izin lokasi hanya ketika tombol lokasi ditekan; pengunjung juga dapat memilih kota atau menulis area. Beberapa preferensi dan posisi terakhir membaca Al-Quran disimpan di browser melalui `localStorage` (hanya di perangkat/browser tersebut). Data baru dari API memerlukan koneksi internet. Surah yang dipilih untuk offline dapat dibuka dari salinan di browser.
 
 ## Masjid terdekat
 

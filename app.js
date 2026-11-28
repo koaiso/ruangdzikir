@@ -10,6 +10,7 @@
   const DEFAULT_COUNTRY = 'Indonesia';
   const PRAYER_METHOD = 20; // Kementerian Agama Republik Indonesia (AlAdhan)
   const SURAH_CACHE_KEY = 'ruangdzikir:surahs:v2';
+  const OFFLINE_SURAHS_KEY = 'ruangdzikir:quran:offline:v1';
   const QURAN_POSITION_KEY = 'ruangdzikir:quran:last-position:v1';
   const SETTINGS_KEY = 'ruangdzikir:settings:v1';
   const TASBIH_KEY = 'ruangdzikir:tasbih:v1';
@@ -80,6 +81,7 @@
     initMobileMenu();
     initLocationModal();
     initQuran();
+    initOffline();
     initIqro();
     initAsmaulHusna();
     initAdhkar();
@@ -90,6 +92,31 @@
     $('#footerYear').textContent = new Date().getFullYear();
     refreshIcons();
     requestPrayerTimes();
+  }
+
+  function initOffline() {
+    const updateConnection = () => {
+      const offline = !navigator.onLine;
+      const notice = $('#offlineNotice');
+      notice.textContent = offline ? 'Mode offline. Dzikir, tasbih, dan surah tersimpan tetap dapat dibuka.' : '';
+      notice.classList.toggle('hidden', !offline);
+      if (state.currentView === 'quran') {
+        if (!offline && (surahListUnavailable || !state.surahs.length)) loadSurahs(true);
+        else filterSurahs($('#surahSearch').value);
+      }
+    };
+    window.addEventListener('online', () => {
+      updateConnection();
+      if ($('#prayerContent').classList.contains('hidden')) requestPrayerTimes();
+    });
+    window.addEventListener('offline', updateConnection);
+    updateConnection();
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(error => {
+        console.warn('Mode offline gagal disiapkan.', error);
+      });
+    }
   }
 
   function refreshIcons() {
@@ -128,7 +155,10 @@
     $('#mobileMenuButton').setAttribute('aria-expanded', 'false');
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
-    if (view === 'quran' && !state.surahs.length) loadSurahs();
+    if (view === 'quran') {
+      if (navigator.onLine && (!state.surahs.length || surahListUnavailable)) loadSurahs();
+      else filterSurahs($('#surahSearch').value);
+    }
     if (view === 'adhkar') renderAdhkar();
     if (view === 'post-prayer') renderPostPrayer();
     if (view === 'qibla') renderQibla();
@@ -202,6 +232,10 @@
 
   async function requestPrayerTimes({ forceDevice = false, refresh = false } = {}) {
     const requestId = ++state.prayerRequestId;
+    if (!navigator.onLine) {
+      setPrayerUI('error', 'Sambungkan ke internet untuk memuat jadwal sholat.');
+      return;
+    }
     setPrayerUI('loading');
 
     // Never request browser location during the initial page load. A device
@@ -366,6 +400,9 @@
   // -------------------------
 
   let activeSurah = null;
+  let activeSurahData = null;
+  let showSavedSurahs = false;
+  let surahListUnavailable = false;
   let readerRequest = 0;
   let readingScrollTimer = null;
   let keepResumedAyah = false;
@@ -379,6 +416,32 @@
 
   function surahCacheKey(number) {
     return `ruangdzikir:surah:${number}:v2`;
+  }
+
+  function savedOfflineSurahs() {
+    return getStoredObject(OFFLINE_SURAHS_KEY, {});
+  }
+
+  function updateOfflineSurahButton(saved) {
+    $('#saveSurahOffline').textContent = saved ? 'Hapus salinan offline' : 'Simpan untuk offline';
+    $('#readerOfflineStatus').textContent = saved ? 'Tersimpan di perangkat' : '';
+  }
+
+  function toggleOfflineSurah() {
+    if (!activeSurahData) return;
+    const saved = savedOfflineSurahs();
+    const number = activeSurahData.nomor;
+    const remove = Boolean(saved[number]);
+    if (remove) delete saved[number];
+    else saved[number] = activeSurahData;
+
+    if (!saveJSON(OFFLINE_SURAHS_KEY, saved)) {
+      showToast('Penyimpanan browser penuh atau tidak tersedia.');
+      return;
+    }
+    updateOfflineSurahButton(!remove);
+    filterSurahs($('#surahSearch').value);
+    showToast(remove ? 'Salinan offline dihapus.' : 'Surah siap dibaca offline.');
   }
 
   function updateContinueReading() {
@@ -444,6 +507,11 @@
     }, { passive: true });
     window.addEventListener('pagehide', rememberVisibleAyah);
     $('#surahSearch').addEventListener('input', e => filterSurahs(e.target.value));
+    $('#savedSurahsFilter').addEventListener('click', () => {
+      showSavedSurahs = !showSavedSurahs;
+      filterSurahs($('#surahSearch').value);
+    });
+    $('#saveSurahOffline').addEventListener('click', toggleOfflineSurah);
     $('#reloadSurahs').addEventListener('click', () => loadSurahs(true));
     $('#backToSurahs').addEventListener('click', closeSurahReader);
     $('#scrollTopReader').addEventListener('click', () => {
@@ -453,7 +521,11 @@
   }
 
   async function loadSurahs(force = false) {
-    if (state.surahs.length && !force) return;
+    if (!navigator.onLine) {
+      filterSurahs($('#surahSearch').value);
+      return;
+    }
+    if (state.surahs.length && !force && !surahListUnavailable) return;
     $('#surahLoading').classList.remove('hidden');
     $('#surahList').classList.add('hidden');
     $('#reloadSurahs').classList.add('hidden');
@@ -462,6 +534,7 @@
     if (!force) {
       const cached = loadJSON(SURAH_CACHE_KEY, null);
       if (cached?.data?.length === 114 && Date.now() - cached.savedAt < 24 * 60 * 60 * 1000) {
+        surahListUnavailable = false;
         state.surahs = cached.data;
         filterSurahs($('#surahSearch').value);
         return;
@@ -472,25 +545,29 @@
       const res = await fetchJSON(`${API.quran}/surat`, 15000);
       const list = Array.isArray(res.data) ? res.data : [];
       if (!list.length) throw new Error('Daftar surah kosong.');
+      surahListUnavailable = false;
       state.surahs = list;
       saveJSON(SURAH_CACHE_KEY, { savedAt: Date.now(), data: list });
       filterSurahs($('#surahSearch').value);
     } catch (err) {
-      $('#surahLoading').classList.add('hidden');
-      $('#surahCount').textContent = 'Daftar surah gagal dimuat.';
-      $('#reloadSurahs').classList.remove('hidden');
-      showToast('Gagal mengambil data Al-Quran. Periksa koneksi internet.');
+      surahListUnavailable = true;
+      filterSurahs($('#surahSearch').value);
+      showToast('Daftar lengkap belum dapat dimuat. Surah tersimpan tetap bisa dibuka.');
     }
   }
 
   function filterSurahs(query) {
+    const saved = savedOfflineSurahs();
+    const unavailable = !navigator.onLine || surahListUnavailable;
+    const savedOnly = showSavedSurahs || unavailable;
+    const surahs = savedOnly ? Object.values(saved) : state.surahs;
     const queryVariants = makeSearchVariants(query);
     if (queryVariants.length === 0) {
-      state.filteredSurahs = state.surahs;
+      state.filteredSurahs = surahs;
     } else {
       const exactNames = [];
       const otherMatches = [];
-      for (const surah of state.surahs) {
+      for (const surah of surahs) {
         const names = [surah.namaLatin, surah.nama].flatMap(makeSearchVariants);
         if (queryVariants.some(query => names.includes(query))) {
           exactNames.push(surah);
@@ -501,15 +578,26 @@
       }
       state.filteredSurahs = [...exactNames, ...otherMatches];
     }
-    renderSurahs();
+    renderSurahs({ saved, savedOnly, unavailable, total: surahs.length });
   }
 
-  function renderSurahs() {
+  function renderSurahs({ saved, savedOnly, unavailable, total }) {
     const list = $('#surahList');
     $('#surahLoading').classList.add('hidden');
     list.classList.remove('hidden');
-    $('#surahCount').textContent = `${state.filteredSurahs.length} dari ${state.surahs.length || 114} surah`;
-    $('#surahEmpty').classList.toggle('hidden', state.filteredSurahs.length !== 0);
+    const count = state.filteredSurahs.length;
+    const suffix = savedOnly ? 'surah tersimpan' : 'surah';
+    $('#surahCount').textContent = `${count} dari ${total} ${suffix}`;
+    const filter = $('#savedSurahsFilter');
+    filter.disabled = unavailable;
+    filter.textContent = savedOnly && !unavailable ? 'Lihat semua surah' : 'Surah tersimpan';
+    filter.setAttribute('aria-pressed', String(savedOnly));
+    $('#reloadSurahs').classList.toggle('hidden', !surahListUnavailable || !navigator.onLine);
+    $('#surahEmpty').classList.toggle('hidden', count !== 0);
+    $('#surahEmptyTitle').textContent = savedOnly && !total ? 'Belum ada surah tersimpan.' : 'Surah tidak ditemukan.';
+    $('#surahEmptyHint').textContent = savedOnly && !total
+      ? 'Saat online, buka surah lalu pilih Simpan untuk offline.'
+      : 'Coba kata kunci lain.';
     updateContinueReading();
 
     list.innerHTML = state.filteredSurahs.map(s => `
@@ -517,7 +605,7 @@
         <span class="surah-number">${Number(s.nomor)}</span>
         <span class="min-w-0">
           <span class="block truncate text-sm font-semibold tracking-[-0.015em] text-zinc-900 !text-zinc-100">${escapeHTML(s.namaLatin)}</span>
-          <span class="mt-1 block truncate text-xs text-zinc-500 !text-zinc-400">${escapeHTML(s.arti)} · ${escapeHTML(s.tempatTurun)} · ${Number(s.jumlahAyat)} ayat</span>
+          <span class="mt-1 block truncate text-xs text-zinc-500 !text-zinc-400">${escapeHTML(s.arti)} · ${escapeHTML(s.tempatTurun)} · ${Number(s.jumlahAyat)} ayat${saved[s.nomor] ? ' · Offline' : ''}</span>
         </span>
         <span class="font-arabic text-xl text-zinc-700 !text-zinc-200" dir="rtl">${escapeHTML(s.nama)}</span>
       </button>
@@ -530,6 +618,8 @@
     if (!Number.isInteger(number) || number < 1 || number > 114) return;
     const request = ++readerRequest;
     activeSurah = null;
+    activeSurahData = null;
+    $('#readerOfflineActions').classList.add('hidden');
     keepResumedAyah = resumeAyah > 1;
     clearTimeout(readingScrollTimer);
     $('#surahDirectory').classList.add('hidden');
@@ -543,6 +633,12 @@
     $('#readerTitle').textContent = sanitizeText(basic?.namaLatin || `Surah ${number}`, `Surah ${number}`);
     $('#readerMeta').textContent = sanitizeText(basic ? `${basic.tempatTurun} · ${basic.jumlahAyat} ayat` : 'Memuat...', 'Memuat...');
 
+    const saved = savedOfflineSurahs()[number];
+    if (saved?.ayat?.length) {
+      renderSurahDetail(saved, resumeAyah);
+      return;
+    }
+
     const cacheKey = surahCacheKey(number);
     const cached = loadJSON(cacheKey, null);
     if (cached?.data?.ayat?.length && Date.now() - cached.savedAt < 6 * 60 * 60 * 1000) {
@@ -551,6 +647,7 @@
     }
 
     try {
+      if (!navigator.onLine) throw new Error('Buka surah yang tersimpan atau sambungkan ke internet.');
       const res = await fetchJSON(`${API.quran}/surat/${number}`, 18000);
       if (!res.data?.ayat?.length) throw new Error('Ayat tidak tersedia.');
       try { saveJSON(cacheKey, { savedAt: Date.now(), data: res.data }); } catch (_) {}
@@ -578,7 +675,10 @@
       tempatTurun: sanitizeText(surah?.tempatTurun, 'Tempat turun'),
       jumlahAyat: Number(surah?.jumlahAyat) || 0,
       arti: sanitizeText(surah?.arti, 'Terjemahan'),
-      ayat: Array.isArray(surah?.ayat) ? surah.ayat : []
+      nama: sanitizeText(surah?.nama),
+      ayat: Array.isArray(surah?.ayat) ? surah.ayat.map(({ nomorAyat, teksArab, teksLatin, teksIndonesia }) => ({
+        nomorAyat, teksArab, teksLatin, teksIndonesia
+      })) : []
     };
 
     $('#readerTitle').textContent = `${safeSurah.nomor}. ${safeSurah.namaLatin}`;
@@ -591,10 +691,10 @@
           <span class="inline-grid h-8 min-w-8 place-items-center rounded-xl bg-zinc-100 px-2 text-[11px] font-bold text-zinc-600 !bg-zinc-800 !text-zinc-300">${Number(a.nomorAyat)}</span>
           <span class="text-[10px] font-semibold uppercase tracking-[0.15em] text-zinc-400">${escapeHTML(safeSurah.namaLatin)} · ${Number(a.nomorAyat)}</span>
         </div>
-        <p class="arabic-text">${escapeHTML(sanitizeText(a.teksArab, ''))}</p>
+        <p class="arabic-text">${escapeHTML(a.teksArab ?? '')}</p>
         <div class="mt-6 border-t border-zinc-100 pt-5 !border-zinc-800/80">
-          <p class="latin-text">${escapeHTML(sanitizeText(a.teksLatin, ''))}</p>
-          <p class="translation-text mt-3">${escapeHTML(sanitizeText(a.teksIndonesia, ''))}</p>
+          <p class="latin-text">${escapeHTML(a.teksLatin ?? '')}</p>
+          <p class="translation-text mt-3">${escapeHTML(a.teksIndonesia ?? '')}</p>
         </div>
       </section>
     `).join('');
@@ -602,6 +702,9 @@
     $('#readerLoading').classList.add('hidden');
     ayatList.classList.remove('hidden');
     activeSurah = safeSurah.nomor;
+    activeSurahData = safeSurah;
+    updateOfflineSurahButton(Boolean(savedOfflineSurahs()[activeSurah]));
+    $('#readerOfflineActions').classList.remove('hidden');
     const ayah = safeSurah.ayat.some(item => Number(item.nomorAyat) === resumeAyah) ? resumeAyah : 1;
     keepResumedAyah = ayah > 1;
     saveReadingPosition(activeSurah, ayah, safeSurah.namaLatin);
@@ -622,6 +725,7 @@
     rememberVisibleAyah();
     ++readerRequest;
     activeSurah = null;
+    activeSurahData = null;
     clearTimeout(readingScrollTimer);
     $('#surahReader').classList.add('hidden');
     $('#surahDirectory').classList.remove('hidden');
@@ -1647,7 +1751,12 @@
   }
 
   function saveJSON(key, value) {
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) {}
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   let toastTimer;
