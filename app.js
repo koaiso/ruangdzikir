@@ -368,6 +368,7 @@
   let activeSurah = null;
   let readerRequest = 0;
   let readingScrollTimer = null;
+  let resumedScrollY = null;
 
   function savedQuranPosition() {
     const saved = loadJSON(QURAN_POSITION_KEY, null);
@@ -408,6 +409,8 @@
   function rememberVisibleAyah() {
     if (state.currentView !== 'quran' || $('#surahReader').classList.contains('hidden') ||
         $('#ayatList').classList.contains('hidden') || !activeSurah) return;
+    if (resumedScrollY !== null && Math.abs(window.scrollY - resumedScrollY) < 1) return;
+    resumedScrollY = null;
     const cards = [...document.querySelectorAll('#ayatList .ayah-card')];
     const boundary = Math.min(window.innerHeight * 0.45, 300);
     const current = cards.find(card => card.getBoundingClientRect().bottom > boundary) || cards.at(-1);
@@ -513,13 +516,14 @@
     if (!Number.isInteger(number) || number < 1 || number > 114) return;
     const request = ++readerRequest;
     activeSurah = null;
+    resumedScrollY = null;
     clearTimeout(readingScrollTimer);
     $('#surahDirectory').classList.add('hidden');
     $('#surahReader').classList.remove('hidden');
     $('#readerLoading').classList.remove('hidden');
     $('#ayatList').classList.add('hidden');
     $('#readerError').classList.add('hidden');
-    window.scrollTo({ top: 0, behavior: resumeAyah > 1 ? 'auto' : 'smooth' });
+    window.scrollTo({ top: 0, behavior: resumeAyah > 1 ? 'instant' : 'smooth' });
 
     const basic = state.surahs.find(s => Number(s.nomor) === number);
     $('#readerTitle').textContent = sanitizeText(basic?.namaLatin || `Surah ${number}`, `Surah ${number}`);
@@ -587,13 +591,16 @@
     const ayah = safeSurah.ayat.some(item => Number(item.nomorAyat) === resumeAyah) ? resumeAyah : 1;
     saveReadingPosition(activeSurah, ayah, safeSurah.namaLatin);
     if (ayah > 1) {
+      // The automatic jump should leave the saved ayah in place until the reader scrolls.
+      resumedScrollY = window.scrollY;
       const renderedRequest = readerRequest;
       requestAnimationFrame(() => {
         if (activeSurah !== safeSurah.nomor || renderedRequest !== readerRequest) return;
         const target = document.getElementById(`ayat-${ayah}`);
         if (target) {
           target.style.scrollMarginTop = '8rem';
-          target.scrollIntoView({ block: 'start', behavior: 'auto' });
+          target.scrollIntoView({ block: 'start', behavior: 'instant' });
+          resumedScrollY = window.scrollY;
         }
       });
     }
