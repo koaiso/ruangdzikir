@@ -113,6 +113,14 @@
     updateConnection();
 
     if ('serviceWorker' in navigator) {
+      const showOfflineReady = () => {
+        if (!navigator.serviceWorker.controller) return;
+        const status = $('#offlineReady');
+        status.textContent = 'Mode offline siap di perangkat ini.';
+        status.classList.remove('hidden');
+      };
+      navigator.serviceWorker.addEventListener('controllerchange', showOfflineReady);
+      showOfflineReady();
       navigator.serviceWorker.register('./sw.js').catch(error => {
         console.warn('Mode offline gagal disiapkan.', error);
       });
