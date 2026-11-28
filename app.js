@@ -368,7 +368,7 @@
   let activeSurah = null;
   let readerRequest = 0;
   let readingScrollTimer = null;
-  let resumedScrollY = null;
+  let keepResumedAyah = false;
 
   function savedQuranPosition() {
     const saved = loadJSON(QURAN_POSITION_KEY, null);
@@ -408,9 +408,7 @@
 
   function rememberVisibleAyah() {
     if (state.currentView !== 'quran' || $('#surahReader').classList.contains('hidden') ||
-        $('#ayatList').classList.contains('hidden') || !activeSurah) return;
-    if (resumedScrollY !== null && Math.abs(window.scrollY - resumedScrollY) < 1) return;
-    resumedScrollY = null;
+        $('#ayatList').classList.contains('hidden') || !activeSurah || keepResumedAyah) return;
     const cards = [...document.querySelectorAll('#ayatList .ayah-card')];
     const boundary = Math.min(window.innerHeight * 0.45, 300);
     const current = cards.find(card => card.getBoundingClientRect().bottom > boundary) || cards.at(-1);
@@ -427,6 +425,19 @@
         openSurah(saved.surah, saved.ayah);
       });
     });
+    // Only reading input should replace a resumed ayah. Focus and navigation can scroll the page too.
+    const unlockReadingPosition = () => { keepResumedAyah = false; };
+    window.addEventListener('wheel', unlockReadingPosition, { passive: true });
+    window.addEventListener('touchmove', unlockReadingPosition, { passive: true });
+    window.addEventListener('keydown', event => {
+      const scrollKeys = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '];
+      if (event.defaultPrevented || !scrollKeys.includes(event.key)) return;
+      if (event.key === ' ' && event.target.closest('button, a, input, select, textarea')) return;
+      unlockReadingPosition();
+    });
+    window.addEventListener('pointerdown', event => {
+      if (event.clientX >= document.documentElement.clientWidth) unlockReadingPosition();
+    });
     window.addEventListener('scroll', () => {
       clearTimeout(readingScrollTimer);
       readingScrollTimer = setTimeout(rememberVisibleAyah, 180);
@@ -435,7 +446,10 @@
     $('#surahSearch').addEventListener('input', e => filterSurahs(e.target.value));
     $('#reloadSurahs').addEventListener('click', () => loadSurahs(true));
     $('#backToSurahs').addEventListener('click', closeSurahReader);
-    $('#scrollTopReader').addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+    $('#scrollTopReader').addEventListener('click', () => {
+      unlockReadingPosition();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
   }
 
   async function loadSurahs(force = false) {
@@ -516,7 +530,7 @@
     if (!Number.isInteger(number) || number < 1 || number > 114) return;
     const request = ++readerRequest;
     activeSurah = null;
-    resumedScrollY = null;
+    keepResumedAyah = resumeAyah > 1;
     clearTimeout(readingScrollTimer);
     $('#surahDirectory').classList.add('hidden');
     $('#surahReader').classList.remove('hidden');
@@ -589,10 +603,9 @@
     ayatList.classList.remove('hidden');
     activeSurah = safeSurah.nomor;
     const ayah = safeSurah.ayat.some(item => Number(item.nomorAyat) === resumeAyah) ? resumeAyah : 1;
+    keepResumedAyah = ayah > 1;
     saveReadingPosition(activeSurah, ayah, safeSurah.namaLatin);
     if (ayah > 1) {
-      // The automatic jump should leave the saved ayah in place until the reader scrolls.
-      resumedScrollY = window.scrollY;
       const renderedRequest = readerRequest;
       requestAnimationFrame(() => {
         if (activeSurah !== safeSurah.nomor || renderedRequest !== readerRequest) return;
@@ -600,7 +613,6 @@
         if (target) {
           target.style.scrollMarginTop = '8rem';
           target.scrollIntoView({ block: 'start', behavior: 'instant' });
-          resumedScrollY = window.scrollY;
         }
       });
     }
